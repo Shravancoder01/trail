@@ -1,20 +1,35 @@
 import { createClient } from '@supabase/supabase-js'
 
-// Supabase configuration
-const supabaseUrl = 'https://dabnoxwkmrirohflawcc.supabase.co'
-const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRhYm5veHdrbXJpcm9oZmxhd2NjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTU5MjM5NjMsImV4cCI6MjA3MTQ5OTk2M30.oXubpOqhC5jg0cEJDv5o6JIMbwPFIiB_vu3M8B_JFzA'
+// Use environment variables instead of hardcoded values
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
+
+if (!supabaseUrl || !supabaseAnonKey) {
+  throw new Error('Missing Supabase environment variables. Check your .env file.')
+}
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey)
+// src/lib/supabase.js
+export const testConnection = async () => {
+  try {
+    const { count, error } = await supabase
+      .from('profiles')
+      .select('*', { count: 'exact', head: true });
+    if (error) console.log('Supabase connection test error:', error.message);
+    else console.log('✅ Supabase connected, row count available:', count);
+  } catch (err) {
+    console.error('❌ Supabase connection failed:', err);
+  }
+};
 
-// Auth helpers
+
+// Keep your existing auth helpers
 export const signUp = async (email, password, username) => {
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
     options: {
-      data: {
-        username: username,
-      }
+      data: { username }
     }
   })
   return { data, error }

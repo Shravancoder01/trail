@@ -1,46 +1,59 @@
-import { useState } from 'react'
+// src/pages/CreateCommunity.jsx
+import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
+import toast from 'react-hot-toast'
 
 export default function CreateCommunity() {
   const [name, setName] = useState('')
+  const [displayName, setDisplayName] = useState('')
   const [description, setDescription] = useState('')
   const [isPublic, setIsPublic] = useState(true)
   const [loading, setLoading] = useState(false)
   const { user } = useAuth()
-  const navigate = useNavigate()
+  const navigate = useNavigate() // programmatic navigation after create [9]
 
   if (!user) {
-    navigate('/login')
+    navigate('/login', { replace: true }) // redirect unauthenticated users [9]
     return null
   }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
-    if (!name.trim()) return
+    const slug = name.trim().toLowerCase()
+    if (!slug) return
 
     setLoading(true)
     try {
-      const { error } = await supabase
+      const { data: { user: sessionUser } } = await supabase.auth.getUser()
+      if (!sessionUser) throw new Error('Sign in required')
+
+      // 1) Create community (RLS expects created_by = auth.uid()) [7]
+      const { data: c, error } = await supabase
         .from('communities')
-        .insert([
-          {
-            name: name.toLowerCase(),
-            description,
-            is_public: isPublic,
-            owner_id: user.id,
-          }
-        ])
+        .insert({
+          name: slug,
+          display_name: displayName || slug,
+          description: description || null,
+          visibility: isPublic ? 'public' : 'private',
+          created_by: sessionUser.id
+        })
+        .select('id,name')
+        .single()
+      if (error) throw error
 
-      if (error) {
-        console.error('Error creating community:', error)
-        // Optionally show a user-friendly notification here
-        setLoading(false)
-        return
-      }
+      // 2) Owner membership (user controls own row via INSERT policy) [7]
+      const { error: memErr } = await supabase
+        .from('community_members')
+        .insert({ user_id: sessionUser.id, community_id: c.id, role: 'owner' })
+      if (memErr) throw memErr
 
-      navigate(`/category/${name.toLowerCase()}`)
+      toast.success('Community created')
+      navigate(`/r/${c.name}`) // go to community home [9]
+    } catch (err) {
+      console.error('Create community failed:', err)
+      toast.error(err.message || 'Failed to create community')
     } finally {
       setLoading(false)
     }
@@ -50,16 +63,16 @@ export default function CreateCommunity() {
     <div className="max-w-2xl mx-auto py-6">
       <div className="bg-gray-800 rounded-lg p-6">
         <h1 className="text-2xl font-bold text-white mb-6">Create a community</h1>
-        
+
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Community Name */}
+          {/* Community Slug (name) */}
           <div>
             <label htmlFor="name" className="block text-sm font-medium text-gray-300 mb-2">
               Community name
             </label>
             <div className="relative">
               <span className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400">
-                d/
+                r/
               </span>
               <input
                 type="text"
@@ -80,6 +93,22 @@ export default function CreateCommunity() {
             <p className="text-xs text-gray-400 mt-1">
               Community names including capitalization cannot be changed.
             </p>
+          </div>
+
+          {/* Display name (optional nicer title) */}
+          <div>
+            <label htmlFor="displayName" className="block text-sm font-medium text-gray-300 mb-2">
+              Display name (optional)
+            </label>
+            <input
+              type="text"
+              id="displayName"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              placeholder="Technology"
+              className="w-full bg-gray-700 border border-gray-600 rounded-lg py-3 px-4 text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-transparent"
+              maxLength={48}
+            />
           </div>
 
           {/* Description */}
@@ -116,11 +145,11 @@ export default function CreateCommunity() {
                 <div>
                   <div className="text-white font-medium">Public</div>
                   <div className="text-sm text-gray-400">
-                    Anyone can view, post, and comment to this community
+                    Anyone can view; posting may still require membership depending on policies
                   </div>
                 </div>
               </label>
-              
+
               <label className="flex items-start space-x-3 cursor-pointer">
                 <input
                   type="radio"
@@ -132,20 +161,17 @@ export default function CreateCommunity() {
                 <div>
                   <div className="text-white font-medium">Private</div>
                   <div className="text-sm text-gray-400">
-                    Only approved users can view and submit to this community
+                    Only members can view and submit; invite links can grant access
                   </div>
                 </div>
               </label>
             </div>
           </div>
 
-          {/* Adult Content Warning */}
+          {/* 18+ flag placeholder (optional enforcement later) */}
           <div className="bg-gray-700 rounded-lg p-4">
             <label className="flex items-start space-x-3 cursor-pointer">
-              <input
-                type="checkbox"
-                className="mt-1 text-orange-500 bg-gray-700 border-gray-600 focus:ring-orange-500"
-              />
+              <input type="checkbox" className="mt-1 text-orange-500 bg-gray-700 border-gray-600 focus:ring-orange-500" />
               <div>
                 <div className="text-white font-medium">18+ year old community</div>
                 <div className="text-sm text-gray-400">
@@ -155,7 +181,7 @@ export default function CreateCommunity() {
             </label>
           </div>
 
-          {/* Submit Buttons */}
+          {/* Submit */}
           <div className="flex justify-end space-x-3 pt-4 border-t border-gray-700">
             <button
               type="button"
